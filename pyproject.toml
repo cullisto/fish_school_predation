@@ -1,0 +1,11 @@
+[project]
+name = "fish-school-predation"
+version = "0.1.0"
+description = "捕食者と被食者の群れの2次元シミュレータとビューワー"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "numba>=0.68.1",
+    "numpy>=2.3",
+    "pygame-ce>=2.5.7",
+]

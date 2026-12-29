@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Olsonらの研究 日本語解説</title>
+<style>
+:root { color-scheme: light dark; --bg:#fff; --text:#1d2430; --muted:#5a6475; --line:#d9dee6; --soft:#f4f6f9; --link:#1b5fc1; --prey:#4a7fd0; --pred:#d2432f; }
+@media (prefers-color-scheme: dark) { :root { --bg:#12171f; --text:#e4e8ee; --muted:#9ba6b6; --line:#313a48; --soft:#1a212c; --link:#82b1ff; --prey:#7aa7ee; --pred:#f0705c; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.85 "Yu Gothic UI","Hiragino Sans","Meiryo",sans-serif; }
+main { max-width:800px; margin:0 auto; padding:40px 20px 80px; }
+h1 { font-size:1.8rem; line-height:1.4; margin:0 0 8px; }
+h2 { font-size:1.35rem; margin:56px 0 12px; padding-top:20px; border-top:1px solid var(--line); }
+h3 { font-size:1.08rem; margin:32px 0 6px; }
+p, ul, ol { margin:0 0 14px; }
+li { margin-bottom:6px; }
+a { color:var(--link); }
+.muted { color:var(--muted); font-size:.92rem; }
+.note { background:var(--soft); border-radius:8px; padding:14px 18px; margin:18px 0; }
+.note p:last-child { margin:0; }
+.scroll { overflow-x:auto; margin:14px 0 20px; }
+table { border-collapse:collapse; width:100%; font-size:.93rem; line-height:1.6; }
+th, td { text-align:left; vertical-align:top; padding:8px 12px; border-bottom:1px solid var(--line); }
+thead th { background:var(--soft); }
+td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.eq { text-align:center; font-size:1.1rem; margin:16px 0; }
+nav ol { columns:2; column-gap:32px; padding-left:1.4em; }
+.modes { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:16px; margin:18px 0; }
+.modes figure { margin:0; }
+.modes svg { width:100%; display:block; background:var(--soft); border-radius:8px; }
+.modes figcaption { font-size:.9rem; line-height:1.55; margin-top:6px; }
+.prey { fill:var(--prey); } .hit { fill:none; stroke:var(--pred); stroke-width:2; } .path { fill:none; stroke:var(--pred); stroke-width:1.5; stroke-dasharray:4 3; } .spot { fill:var(--pred); }
+dt { font-weight:700; margin-top:10px; } dd { margin:0; }
+@media (max-width:560px) { nav ol { columns:1; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Olsonらの研究 日本語解説</h1>
+<p class="muted">捕食者がいると、被食者はなぜ群れるように進化するのか。2013年と2016年の論文2本の内容をまとめる。</p>
+
+<div class="note">
+<p><strong>これは全文和訳ではない。</strong>論文の内容を読み、別の言葉と構成でまとめ直した解説である。論文の図は載せず、襲い方の図は新しく描いた。補足資料（SI）は読んでいない。レポートに引用するときは、必ず原文を確かめること。</p>
+<p>原文: <a href="https://arxiv.org/abs/1209.3330">2013年の論文</a>（<a href="https://ar5iv.labs.arxiv.org/html/1209.3330">HTML版</a>）、<a href="https://arxiv.org/abs/1310.6012">2016年の論文</a>（<a href="https://ar5iv.labs.arxiv.org/html/1310.6012">HTML版</a>）</p>
+</div>
+
+<nav aria-label="目次"><ol>
+<li><a href="#summary">要点</a></li>
+<li><a href="#common">2本に共通する仕組み</a></li>
+<li><a href="#p2013">2013年: 混乱効果</a></li>
+<li><a href="#p2016">2016年: 襲い方</a></li>
+<li><a href="#compare">2本の違い</a></li>
+<li><a href="#ours">この課題への当てはめ</a></li>
+<li><a href="#terms">用語</a></li>
+<li><a href="#refs">書誌情報</a></li>
+</ol></nav>
+
+<h2 id="summary">要点</h2>
+<ul>
+<li><strong>2013年:</strong> 密集した獲物は捕まえにくい、という制約（混乱効果）を捕食者に与えるだけで、被食者は群れるように進化した。制約がなければ、一度も群れなかった。</li>
+<li><strong>2016年:</strong> 群れるかどうかは、捕食者が<strong>どこを襲うか</strong>で決まる。外側を襲うと群れ、密集部を頻繁に襲うと群れない。</li>
+<li>どちらの研究も「群れたら加点」とはしていない。長く生き残ることだけを評価し、群れは結果として現れた。</li>
+<li>進化した被食者の規則は単純だった。多くは「前に仲間が見えれば進み、見えなければ曲がる」という程度のものである。</li>
+</ul>
+
+<h2 id="common">2本に共通する仕組み</h2>
+<h3>世界と個体</h3>
+<p>連続した2次元の空間で、被食者と捕食者が1ステップずつ動く。被食者の行動は、止まる、前進する、左に8度曲がりながら進む、右に8度曲がりながら進む、の4つだけである。動く捕食者は被食者の3倍の速さで、1ステップに6度しか曲がれない。</p>
+<p>視野は15度ずつの区画に分かれる。各区画からわかるのは仲間や捕食者が「いるか、いないか」だけで、匹数は伝わらない。</p>
+
+<h3>遺伝子が表すもの</h3>
+<p>遺伝子は整数の列で、<strong>マルコフネットワーク</strong>という小さな制御装置の設計図になっている。入力は視覚と記憶、出力は4つの行動のどれかである。入力の組み合わせごとに、各行動を選ぶ確率が決まる。</p>
+<p>整列や結合といった群れの規則は、どこにも書かれていない。何を見て、どう動くかがすべて進化に任される。2016年の論文は、ニューラルネットなど、ほかの制御方法でも同じ実験はできると述べている。</p>
+
+<h3>遺伝的アルゴリズム</h3>
+<p>成績に比例した確率で親を選び、コピーに突然変異を加えて次の世代を作る。2016年の論文では交叉を使わない。祖先を1本の線でたどれるようにするためである。</p>
+<div class="scroll"><table>
+<thead><tr><th>2016年の設定</th><th class="n">値</th></tr></thead>
+<tbody>
+<tr><td>集団の大きさ</td><td class="n">250</td></tr>
+<tr><td>突然変異（遺伝子ごと）</td><td class="n">1%</td></tr>
+<tr><td>遺伝子の重複 / 欠失</td><td class="n">5% / 2%</td></tr>
+<tr><td>世代数</td><td class="n">40,000</td></tr>
+<tr><td>実験の繰り返し</td><td class="n">100回</td></tr>
+</tbody></table></div>
+
+<h3>群れたかどうかの測り方</h3>
+<p>主な指標は<strong>群れの密度</strong>で、ある被食者から距離30以内にいる仲間の数を、全個体と全時間で平均したものである。2016年の論文は、15以上をまとまった群れ、5〜15をゆるい集まり、5以下を群れていない状態の目安にしている。2013年の論文は、最も近い仲間までの距離も測っている。</p>
+
+<h2 id="p2013">2013年: 混乱効果だけで群れは進化するか</h2>
+<h3>問い</h3>
+<p>群れには、見張りの目が増える、狙われる確率が薄まるなど、多くの利点が考えられてきた。しかし実際の動物では世代交代に時間がかかり、どの利点が進化の原因になるのかを確かめにくい。そこで混乱効果だけを取り出し、それだけで足りるかを計算機の中で調べた。</p>
+
+<h3>実験</h3>
+<ul>
+<li>端のある512×512の空間に、被食者50匹と捕食者1匹を置き、2,000ステップ動かす。</li>
+<li>50匹は<strong>同じ遺伝子のコピー</strong>である。群れの中で自分だけが得をする効果を除くためで、評価されるのは集団全体の成績になる。</li>
+<li>捕食者も同時に進化する。被食者の成績は毎ステップの生存数の合計、捕食者の成績は食べた数の合計で、早く食べるほど高くなる。</li>
+<li>1,200世代の進化を、条件ごとに180回繰り返す。</li>
+</ul>
+
+<h3>捕食の規則</h3>
+<p>捕食者は、見えている獲物に距離5まで近づくと自動的に襲う。成否によらず、次に襲えるのは10ステップ後である。この間隔（ハンドリングタイム）は、食べる時間や、狙いを付け直す時間を表す。より短くしても結果はほとんど変わらないが、まったくなくすと変わる。</p>
+<p>混乱効果がある条件では、捕獲の成功率を次の式で下げる。</p>
+<p class="eq">成功率 = 1 ÷ A</p>
+<p>A は「捕食者から見えていて、狙った獲物から距離30以内にいる被食者の数」で、狙った獲物自身を含む。1匹だけなら必ず成功し、近くに1匹いれば50%、2匹いれば33%になる。</p>
+
+<h3>結果</h3>
+<div class="scroll"><table>
+<thead><tr><th>1,200世代目の平均</th><th class="n">混乱効果なし</th><th class="n">混乱効果あり</th></tr></thead>
+<tbody>
+<tr><td>まとまった群れになった実験の割合</td><td class="n">0%</td><td class="n">70%</td></tr>
+<tr><td>群れの密度</td><td class="n">0.69</td><td class="n">12.48</td></tr>
+<tr><td>最も近い仲間までの距離</td><td class="n">46.69</td><td class="n">22.54</td></tr>
+<tr><td>生き残った数（50匹中）</td><td class="n">25.54</td><td class="n">34.7</td></tr>
+</tbody></table></div>
+<p>混乱効果がないと、被食者はできるだけ散らばった。あると群れ、群れは襲われる回数が増えるにもかかわらず、生き残る数も増えた。群れの形は、細長い列や、小さく固まって回り続けるものなど、さまざまだった。</p>
+
+<h3>進化した行動</h3>
+<ul>
+<li><strong>被食者は捕食者を無視した。</strong>見えているのに反応せず、仲間だけを手がかりに動いていた。捕食者を感じ取れなくても、捕食への対策として群れが進化しうることになる。</li>
+<li><strong>捕食者は群れの縁を狙った。</strong>混乱効果がある条件では、密集を避け、外側にいる獲物を襲った。混乱効果がない条件では、見える中で最も近い獲物を順に追った。</li>
+</ul>
+
+<h3>捕食者の視野を狭くすると</h3>
+<p>視野が60度以下だと、襲う瞬間に見える獲物が少なく、混乱しにくい。このとき群れは進化しなかった（密度0.68）。120度以上に広げると、再び群れが有利になった（120度で6.13）。著者らは、群れる獲物を狩る捕食者では、前方に絞った視野が進化しやすいと推測している。</p>
+
+<h3>獲物の数と食べる量</h3>
+<p>獲物が増えると食べる量も増えるが、やがて頭打ちになる。この形は混乱効果の有無によらず見られた。上限は、混乱効果なしで約24匹、ありで約15匹だった。間隔を長くしても上限は下がる。</p>
+
+<h2 id="p2016">2016年: 襲い方で進化は変わるか</h2>
+<h3>問い</h3>
+<p>Hamiltonの「利己的な群れ」仮説では、各個体が仲間を盾にしようとして中心へ向かい、その結果として群れができる。この仮説は、捕食者の襲い方を重視していなかった。そこで襲い方を変えて、進化の結果を比べた。</p>
+
+<h3>実験</h3>
+<ul>
+<li>端がつながった736×736の空間に、被食者250匹を置き、1,000ステップ動かす。被食者は360度が見える。</li>
+<li>250匹は<strong>それぞれ別の遺伝子</strong>を持ち、成績は自分が生き残ったステップ数で決まる。つまり、個体どうしの競争になる。</li>
+<li>最初の実験では、動く捕食者を置かない。決めた規則で獲物を選び、直接取り除く。襲撃は必ず成功する。</li>
+<li>最初の250ステップは襲わず、その後は4ステップごとに襲う。最後に25%が残る強さとして選ばれた間隔である。</li>
+</ul>
+
+<h3>4つの襲い方</h3>
+<div class="modes" id="modes"></div>
+
+<h3>結果</h3>
+<div class="scroll"><table>
+<thead><tr><th>襲い方</th><th>進化した行動</th></tr></thead>
+<tbody>
+<tr><td>襲わない</td><td>群れない。完全に散らばる</td></tr>
+<tr><td>無作為</td><td>群れるが、選択は弱い。まとまるまでに5,000世代以上かかる</td></tr>
+<tr><td>ランダムウォーク</td><td>1,000世代未満で群れる。最終的な密度も無作為より高い</td></tr>
+<tr><td>外側</td><td>1,000世代未満で群れる。効果が最も大きい</td></tr>
+<tr><td>外側 + 密集部（まれ）</td><td>群れるが、外側だけの場合より弱い</td></tr>
+<tr><td>外側 + 密集部（頻繁）</td><td>群れない</td></tr>
+</tbody></table></div>
+<p>最後の2行では、外側への襲撃を10ステップごとに行い、密集部への襲撃を250ステップごと（まれ）か25ステップごと（頻繁）に加えた。クジラに群れごと食べられるオキアミがそれでも群れるのは、縁から襲う別の捕食者の方が高い頻度で来るからかもしれない、というのが著者らの説明である。</p>
+
+<h3>密集しているほど捕まりにくい場合</h3>
+<p>次に、成功率を「1 ÷ 獲物から距離30以内の数（獲物自身を含む）」に下げた。2013年の混乱効果とほぼ同じ式だが、捕食者から見えているかどうかは問わない。</p>
+<p>どの襲い方でも群れは進化し、とくに無作為な襲撃で進化が速まった。5,000世代目の密度は11.19から17.61に上がった。著者らは、大切なのは「外側にいる個体ほど食べられやすい」という状況だと結論づけている。</p>
+
+<h3>捕食者も進化させる場合</h3>
+<p>最後に、動く捕食者4匹（同じ遺伝子）と、別々の遺伝子を持つ被食者100匹を同時に進化させた。空間は512×512、1回は2,000ステップ、全体で1,200世代である。</p>
+<div class="scroll"><table>
+<thead><tr><th>条件</th><th class="n">群れの密度</th><th>行動</th></tr></thead>
+<tbody>
+<tr><td>密集による捕まりにくさ なし</td><td class="n">3.9</td><td>散らばって逃げる。10,000世代まで続けても同じ</td></tr>
+<tr><td>あり</td><td class="n">26.2</td><td>400世代以内に群れる。捕食者は群れの縁を狙う</td></tr>
+</tbody></table></div>
+<p>ただし、この効果で群れが進化するのは、<strong>捕食者が被食者より速い場合だけ</strong>だった。</p>
+
+<h3>進化した規則の中身</h3>
+<p>外側を襲う条件で進化した100個の制御装置を調べると、ほとんどは前方のセンサー1つだけで動きを決めていた。仲間が見えるまで同じ方向に曲がり、見えたら前進する。一部は後方のセンサーも使い、群れの中心へ向きを変えていた。これは「利己的な群れ」に近い動きである。</p>
+
+<h2 id="compare">2本の違い</h2>
+<div class="scroll"><table>
+<thead><tr><th></th><th>2013年</th><th>2016年</th></tr></thead>
+<tbody>
+<tr><th>変えたもの</th><td>混乱効果の有無</td><td>襲い方</td></tr>
+<tr><th>被食者の遺伝子</th><td>50匹とも同じ</td><td>1匹ずつ違う</td></tr>
+<tr><th>評価</th><td>集団の生存数</td><td>自分の生存時間</td></tr>
+<tr><th>空間</th><td>512×512、端あり</td><td>736×736、端がつながる（共進化は512×512）</td></tr>
+<tr><th>1回の長さ</th><td>2,000ステップ</td><td>1,000ステップ（共進化は2,000）</td></tr>
+<tr><th>襲う間隔</th><td>10ステップ</td><td>4ステップ</td></tr>
+<tr><th>被食者の視野</th><td>前方180度、距離100</td><td>全方向、距離200</td></tr>
+<tr><th>わかること</th><td>混乱効果だけで群れは進化しうる</td><td>混乱効果がなくても、襲い方しだいで群れは進化する</td></tr>
+</tbody></table></div>
+<p>いちばん大きな違いは遺伝子の配り方である。同じ遺伝子なら「集団にとって得な戦略」が、別々の遺伝子なら「自分にとって得な戦略」が選ばれる。</p>
+
+<h2 id="ours">この課題への当てはめ</h2>
+<p class="muted">この節は論文の内容ではなく、この課題のシミュレータに引きつけた考察である。課題では進化（GA）を使わず、小魚の群れをCouzinモデルで与える。</p>
+<ul>
+<li><strong>捕食者の戦略を変えて比べる計画</strong>は、2016年の実験に近い。TSO、WOA、SFOを、襲い方の違いとして扱うことになる。</li>
+<li><strong>調べる向きは逆になる。</strong>論文は「襲い方に対して、どの群れ方が進化するか」を調べた。この課題では「群れ方と襲い方の組み合わせで、捕食の速さがどう変わるか」を調べる。</li>
+<li><strong>論文の結果は予想として使える。</strong>たとえば、混乱効果があれば群れるほど捕まりにくく、密集部を狙う戦略には群れが不利になる、と予想できる。</li>
+<li><strong>混乱効果は基本では切る。</strong>入れると捕食の失敗が大きく増え、戦略による差が見えにくくなるおそれがある。入れた条件は比較用にする。</li>
+<li><strong>襲う間隔と捕食者の動きには、論文の値を使う。</strong>間隔は10ステップ、視野は前方180度、旋回は被食者の 6/8 倍である。</li>
+</ul>
+
+<h2 id="terms">用語</h2>
+<dl>
+<dt>混乱効果（predator confusion）</dt><dd>動き回る獲物が多いと、捕食者が狙いを定めにくくなり、失敗が増えること。</dd>
+<dt>密度依存の捕食（density-dependent predation）</dt><dd>獲物の周りが密集しているほど、捕獲の成功率が下がること。</dd>
+<dt>ハンドリングタイム（handling time）</dt><dd>一度襲ってから、次に襲えるようになるまでの時間。</dd>
+<dt>利己的な群れ（selfish herd）</dt><dd>各個体が仲間を盾にしようと動き、その結果として群れができるという考え。</dd>
+<dt>危険領域（domain of danger）</dt><dd>その個体が最も近い獲物になる範囲。外側の個体ほど広く、狙われやすい。</dd>
+<dt>共進化（coevolution）</dt><dd>捕食者と被食者が、互いの変化に応じて同時に進化すること。</dd>
+</dl>
+
+<h2 id="refs">書誌情報</h2>
+<ol>
+<li>R. S. Olson, A. Hintze, F. C. Dyer, D. B. Knoester, C. Adami (2013). Predator confusion is sufficient to evolve swarming behaviour. <i>Journal of the Royal Society Interface</i>, 10(85), 20130305. <a href="https://doi.org/10.1098/rsif.2013.0305">doi:10.1098/rsif.2013.0305</a></li>
+<li>R. S. Olson, D. B. Knoester, C. Adami (2016). Evolution of Swarming Behavior Is Shaped by How Predators Attack. <i>Artificial Life</i>, 22(3), 299–318. <a href="https://doi.org/10.1162/ARTL_a_00206">doi:10.1162/ARTL_a_00206</a></li>
+</ol>
+<p class="muted">この解説は、arXivで公開されている原稿（2013年は第3版）をもとに書いた。出版社の版とは細部が異なる可能性がある。</p>
+</main>
+<script>
+// 襲い方の模式図。群れの配置は4枚とも同じ。
+const prey = [[70,52],[84,46],[78,62],[92,58],[88,70],[74,74],[100,68],[98,48],[62,64],[84,58],[118,82],[46,40],[112,38],[60,88]];
+const dot = ([x, y], c = "prey", r = 3.5) => `<circle class="${c}" cx="${x}" cy="${y}" r="${r}"/>`;
+const cross = ([x, y]) => `<path class="hit" d="M${x-4} ${y-4}l8 8m0-8l-8 8"/>`;
+const modes = [
+  ["無作為", "空間の1点を無作為に選び、最も近い獲物を襲う。", cross([138,102]) + `<path class="path" d="M134 98L122 86"/>` + dot([118,82], "hit", 7)],
+  ["ランダムウォーク", "前回の場所から距離50以内へ移って襲う。同じ群れにつきまとう捕食者を表す。", `<path class="path" d="M20 98L40 70L38 50"/>` + cross([20,98]) + cross([40,70]) + cross([38,50]) + dot([46,40], "hit", 7)],
+  ["外側", "外側の1方向から近づき、最も近い獲物を襲う。", cross([150,22]) + `<path class="path" d="M145 24L120 35"/>` + dot([112,38], "hit", 7)],
+  ["密集部", "最も密集した場所の獲物を選び、周囲の獲物もまとめて取り除く。", dot([84,58], "hit", 23)],
+];
+document.getElementById("modes").innerHTML = modes.map(([name, text, marks]) =>
+  `<figure><svg viewBox="0 0 160 120" role="img" aria-label="${name}に襲う模式図">${prey.map(p => dot(p)).join("")}${marks}</svg><figcaption><strong>${name}</strong><br>${text}</figcaption></figure>`).join("");
+</script>
+</body>
+</html>
