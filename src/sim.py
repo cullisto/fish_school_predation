@@ -50,13 +50,13 @@ def _sees(s, i, dx, dy, d2, fov):
 
 
 @njit(cache=True)
-def _repulsion(s, cfg, i, start, stop):
-    """反発領域にいる同種から離れる向き。死角は適用しない。"""
+def _repulsion(s, cfg, i, start, stop, radius):
+    """半径 radius の反発領域にいる同種から離れる向き。死角は適用しない。"""
     x = y = 0.0
     for j in range(start, stop):
         if j != i and s.alive[j]:
             dx, dy, d2 = _offset(s, i, j, cfg.world)
-            if d2 < cfg.repulsion**2:
+            if d2 < radius * radius:
                 ux, uy = _unit(dx, dy)
                 x -= ux
                 y -= uy
@@ -66,7 +66,7 @@ def _repulsion(s, cfg, i, start, stop):
 @njit(cache=True)
 def _prey_direction(s, cfg, i):
     """Couzin et al. (2002) の規則に、Wood & Ackland (2007) の逃走を加えた向き。"""
-    x, y = _repulsion(s, cfg, i, 0, cfg.n_prey)
+    x, y = _repulsion(s, cfg, i, 0, cfg.n_prey, cfg.repulsion)
     if x != 0 or y != 0:  # 反発が最優先
         return x, y
 
@@ -117,7 +117,7 @@ def _nearest_prey(s, cfg, i, radius):
 @njit(cache=True)
 def _pred_direction(s, cfg, i):
     """最も近い獲物を追う。捕食者どうしは反発領域に入らない。"""
-    x, y = _repulsion(s, cfg, i, cfg.n_prey, len(s.alive))
+    x, y = _repulsion(s, cfg, i, cfg.n_prey, len(s.alive), cfg.pred_repulsion)
     if x != 0 or y != 0:
         return x, y
     target = _nearest_prey(s, cfg, i, cfg.pred_view)
@@ -260,3 +260,15 @@ class Simulation:
         out /= np.maximum(np.hypot(*out.T), 1e-9)[:, None]
         spin = out[:, 0] * dir[:, 1] - out[:, 1] * dir[:, 0]
         return float(np.hypot(*dir.mean(axis=0))), float(abs(spin.mean()))
+
+    def spacing(self) -> float:
+        """最も近い仲間までの距離の平均。小さいほど群れが密集している。1匹以下なら nan。"""
+        s, cfg = self.state, self.cfg
+        pos = s.pos[: cfg.n_prey][s.alive[: cfg.n_prey]]
+        if len(pos) < 2:
+            return float("nan")
+        d = pos[:, None] - pos
+        d -= cfg.world * np.round(d / cfg.world)
+        distance = np.hypot(d[..., 0], d[..., 1])
+        np.fill_diagonal(distance, np.inf)
+        return float(distance.min(axis=1).mean())

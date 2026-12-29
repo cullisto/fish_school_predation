@@ -8,7 +8,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import numpy as np
 import pygame
 
-from src.config import FORMS, SimConfig, make_config
+from src.config import DENSITIES, FORMS, SIZES, SimConfig, make_config
 from src.sim import Simulation
 
 FPS = 60
@@ -25,18 +25,27 @@ SELECTED = (255, 255, 255)
 # 選んだ被食者の領域。赤は捕食者に関わるものだけに使う。
 REPULSION, ORIENTATION, ATTRACTION = (255, 208, 50), (90, 150, 255), (150, 156, 164)
 
-FORM_LABELS = {"swarm": "集合", "torus": "回転", "parallel": "平行"}
+LABELS = {"swarm": "集合", "torus": "回転", "parallel": "平行", "sparse": "疎", "normal": "標準", "dense": "密"}
+# 数字キー 1 から順に割り当てる条件
+CONDITIONS = (*FORMS.values(), *SIZES.values(), *DENSITIES.values())
 HELP = (
     ("Space", "一時停止 / 再開"),
     ("S", "1ステップ進める"),
     ("↑ ↓", "速度を変える"),
     ("W", "捕食者の登場まで飛ばす"),
-    ("1 2 3", "集合 / 回転 / 平行 にする"),
+    ("1 2 3", "集合 / 回転 / 平行"),
+    ("4 5 6", "50 / 100 / 200 匹"),
+    ("7 8 9", "疎 / 標準 / 密"),
     ("R", "最初から"),
     ("N", "次のシードで最初から"),
     ("クリック", "個体を選ぶ"),
     ("Esc", "終了"),
 )
+
+
+def label(cfg: SimConfig, conditions: dict) -> str:
+    """conditions のうち、設定と一致するものの表示名。"""
+    return next((LABELS[k] for k, v in conditions.items() if v.items() <= cfg._asdict().items()), "独自")
 
 
 class Viewer:
@@ -64,6 +73,16 @@ class Viewer:
         self.due = 0.0  # まだ進めていない端数のステップ
         self.selected = None
         self.marks = []  # 捕食のあった [位置, 残りフレーム数]
+        self.error = ""
+
+    def change(self, condition: dict) -> None:
+        """条件を1つ変えて、最初から始める。ほかの設定と両立しなければ変えない。"""
+        try:
+            self.cfg = make_config(**{**self.cfg._asdict(), **condition})
+        except ValueError as e:
+            self.error = str(e)
+        else:
+            self.restart()
 
     def advance(self, count: int) -> None:
         before = self.sim.state.alive.copy()
@@ -102,9 +121,8 @@ class Viewer:
             self.speed = min(max(self.speed + (1 if key == pygame.K_UP else -1), 0), len(SPEEDS) - 1)
         elif key == pygame.K_w:
             self.advance(max(0, -self.sim.t))
-        elif key in (pygame.K_1, pygame.K_2, pygame.K_3):
-            self.cfg = self.cfg._replace(**list(FORMS.values())[key - pygame.K_1])
-            self.restart()
+        elif pygame.K_1 <= key <= pygame.K_9:
+            self.change(CONDITIONS[key - pygame.K_1])
         elif key == pygame.K_r:
             self.restart()
         elif key == pygame.K_n:
@@ -136,6 +154,8 @@ class Viewer:
         side = self.side
         self.draw_world(self.screen.subsurface((0, 0, side, side)))
         self.draw_panel(side + 20)
+        if self.error:  # 情報欄には収まらないので、水槽の上に出す
+            self.screen.blit(self.font.render(self.error, True, TEXT, PANEL_BG), (12, 12))
 
     def ranges(self, i: int):
         """個体 i の (名前, 半径, 色)。"""
@@ -209,11 +229,12 @@ class Viewer:
         line("捕食数", MUTED, value=f"毎秒 {len(times) / (sim.t * cfg.dt):.2f} 匹" if sim.t > 0 else "—")
         line("混乱効果", MUTED, value="あり" if cfg.confusion else "なし", gap=34)
 
-        form = next((FORM_LABELS[k] for k, v in FORMS.items() if v.items() <= cfg._asdict().items()), "独自")
         polarization, rotation = sim.shape()
-        line("群れの設定", MUTED, value=form)
+        line("群れの設定", MUTED, value=f"{label(cfg, FORMS)}・{label(cfg, DENSITIES)}")
         line("向きのそろい", MUTED, value=f"{polarization:.2f}")
-        line("回転", MUTED, value=f"{rotation:.2f}", gap=34)
+        line("回転", MUTED, value=f"{rotation:.2f}")
+        spacing = sim.spacing()
+        line("最も近い仲間まで", MUTED, value="—" if np.isnan(spacing) else f"{spacing:.2f}", gap=34)
 
         if self.selected is not None:
             i = self.selected
@@ -250,13 +271,16 @@ class Viewer:
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="捕食者と被食者の群れを画面で見る")
     parser.add_argument("--form", choices=FORMS, default="parallel", help="群れの形")
+    parser.add_argument("--prey", type=int, default=100, help="被食者の匹数")
+    parser.add_argument("--density", choices=DENSITIES, default="normal", help="群れの密度")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--set", nargs="+", default=[], metavar="名前=値", help="設定を上書きする。例: --set n_prey=200 flee_weight=0")
+    parser.add_argument("--set", nargs="+", default=[], metavar="名前=値", help="設定を上書きする。例: --set n_pred=2 flee_weight=0")
     args = parser.parse_args(argv)
     try:
-        cfg = make_config(**{**FORMS[args.form], **dict(item.partition("=")[::2] for item in args.set)})
+        chosen = {**FORMS[args.form], **DENSITIES[args.density], "n_prey": args.prey}
+        cfg = make_config(**{**chosen, **dict(item.partition("=")[::2] for item in args.set)})
     except ValueError as e:
-        parser.error(f"--set: {e}")
+        parser.error(str(e))
     Viewer(cfg, args.seed).run()
 
 

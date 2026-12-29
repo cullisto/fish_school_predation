@@ -8,9 +8,9 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"  # 窓を出さない
 import numpy as np
 import pygame
 
-from src.config import FORMS, make_config
+from src.config import DENSITIES, FORMS, SIZES, make_config
 from src.sim import Simulation
-from src.viewer import SPEEDS, Viewer, main
+from src.viewer import SPEEDS, Viewer, label, main
 
 CFG = make_config(n_prey=40, n_pred=4, warmup=50, steps=300)
 
@@ -50,7 +50,7 @@ class ViewerTests(unittest.TestCase):
         v.update()
         self.assertEqual(v.sim.t, -46 + SPEEDS[-1])
 
-    def test_skip_warmup_seed_and_form(self):
+    def test_skip_warmup_and_seed(self):
         v = self.viewer
         self.press(pygame.K_w)
         self.assertEqual(v.sim.t, 0)
@@ -58,9 +58,30 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(v.sim.t, 1)
         self.press(pygame.K_n)
         self.assertEqual((v.seed, v.sim.t), (1, -50))
-        for key, form in zip((pygame.K_1, pygame.K_2, pygame.K_3), FORMS.values()):
-            self.press(key)
-            self.assertEqual(v.sim.cfg, CFG._replace(**form))
+
+    def test_conditions_are_changed_one_at_a_time(self):
+        v = self.viewer
+        self.press(pygame.K_2, pygame.K_4, pygame.K_7)
+        expected = {**FORMS["torus"], **SIZES["50"], **DENSITIES["sparse"]}
+        self.assertEqual((v.sim.cfg, v.sim.t), (CFG._replace(**expected), -50))
+        self.press(pygame.K_1, pygame.K_6, pygame.K_9)
+        expected = {**FORMS["swarm"], **SIZES["200"], **DENSITIES["dense"]}
+        self.assertEqual(v.sim.cfg, CFG._replace(**expected))
+        self.press(pygame.K_3, pygame.K_5, pygame.K_8)
+        self.assertEqual(v.sim.cfg, CFG._replace(n_prey=100))
+        self.assertEqual([label(v.cfg, c) for c in (FORMS, DENSITIES)], ["平行", "標準"])
+        self.assertEqual(label(CFG._replace(repulsion=1.2), DENSITIES), "独自")
+
+    def test_impossible_condition_is_not_applied(self):
+        v = self.viewer
+        v.cfg = CFG._replace(world=40.0)
+        v.restart()
+        self.press(pygame.K_s, pygame.K_2)  # 回転の領域は合計 22 で、世界の半分を超える
+        self.assertEqual((v.cfg, v.sim.t), (CFG._replace(world=40.0), -49))
+        self.assertIn("world", v.error)
+        v.draw()
+        self.press(pygame.K_1)
+        self.assertEqual((v.cfg, v.error), (CFG._replace(world=40.0, **FORMS["swarm"]), ""))
 
     def test_select_nearest_even_across_the_border(self):
         v = self.viewer
@@ -94,7 +115,7 @@ class ViewerTests(unittest.TestCase):
         self.assertFalse(v.running)
 
     def test_bad_arguments(self):
-        for argv in (["--set", "typo=1"], ["--set", "world"], ["--set", "world=-1"], ["--form", "ball"]):
+        for argv in (["--set", "typo=1"], ["--set", "world"], ["--set", "world=-1"], ["--form", "ball"], ["--density", "thick"], ["--prey", "-1"]):
             with self.subTest(argv), self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
                 main(argv)
 

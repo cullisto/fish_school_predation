@@ -1,17 +1,21 @@
 """シミュレーションの設定。NamedTuple なので、そのまま Numba の関数に渡せる。
 
 被食者は Couzin et al. (2002) のモデル、逃走と捕食者の加え方は Wood & Ackland (2007) に従う。
-長さの単位は反発領域の半径で、およそ1体長にあたる。値の根拠は README.md にまとめた。
+長さの単位は既定の反発領域の半径で、およそ1体長にあたる。値の根拠は README.md にまとめた。
 """
 
 from typing import NamedTuple
 
-# 群れの形ごとの、整列領域と誘引領域の幅。2次元で確かめた値
+# 比べる条件。どれも make_config に渡す値で、互いに独立に選べる。
+# 群れの形は、整列領域と誘引領域の幅で決まる。匹数と密度を変えても崩れにくい値を2次元で探した。
 FORMS = {
     "swarm": dict(orientation=0.0, attraction=13.0),  # 向きがそろわず、その場に集まる
-    "torus": dict(orientation=4.0, attraction=13.0),  # 輪を描いて回る
-    "parallel": dict(orientation=8.0, attraction=6.0),  # 向きをそろえて進む
+    "torus": dict(orientation=5.0, attraction=16.0),  # 輪を描いて回る
+    "parallel": dict(orientation=12.0, attraction=3.0),  # 向きをそろえて進む
 }
+SIZES = {"50": dict(n_prey=50), "100": dict(n_prey=100), "200": dict(n_prey=200)}
+# world を変えても群れの中の混み具合はあまり変わらないので、密度は仲間との間隔で変える。
+DENSITIES = {"sparse": dict(repulsion=1.4), "normal": dict(repulsion=1.0), "dense": dict(repulsion=0.7)}
 
 
 class SimConfig(NamedTuple):
@@ -26,8 +30,8 @@ class SimConfig(NamedTuple):
 
     # 被食者。3つの領域は内側から反発、整列、誘引の順に並ぶ
     repulsion: float = 1.0  # 反発領域の半径
-    orientation: float = 8.0  # 整列領域の幅
-    attraction: float = 6.0  # 誘引領域の幅
+    orientation: float = 12.0  # 整列領域の幅
+    attraction: float = 3.0  # 誘引領域の幅
     prey_speed: float = 3.0
     prey_turn: float = 40.0  # 1秒に曲がれる角度
     prey_fov: float = 270.0  # 視野角。後ろの残りが死角になる
@@ -40,6 +44,7 @@ class SimConfig(NamedTuple):
     pred_turn: float = 30.0
     pred_fov: float = 180.0
     pred_view: float = 20.0
+    pred_repulsion: float = 1.0  # 捕食者どうしの反発領域の半径
     capture_radius: float = 1.0
     attack_interval: float = 1.0  # 成否によらず、襲う間隔の秒数
     confusion: bool = False  # 密集した獲物を捕まえにくくする
@@ -68,7 +73,7 @@ def make_config(**values) -> SimConfig:
     # 半周を超えると、同じ個体が両側に見えるはずなのに片側しか数えられない。
     if cfg.repulsion + cfg.orientation + cfg.attraction > cfg.world / 2:
         raise ValueError("3つの領域の合計は world の半分以下にする")
-    for name in ("flee_radius", "pred_view", "capture_radius", "confusion_radius"):
+    for name in ("flee_radius", "pred_repulsion", "pred_view", "capture_radius", "confusion_radius"):
         if getattr(cfg, name) > cfg.world / 2:
             raise ValueError(f"{name} は world の半分以下にする")
     return cfg

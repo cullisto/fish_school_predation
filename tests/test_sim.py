@@ -1,8 +1,9 @@
+import itertools
 import unittest
 
 import numpy as np
 
-from src.config import FORMS, make_config
+from src.config import DENSITIES, FORMS, SIZES, make_config
 from src.sim import Simulation
 
 EAST, NORTH, WEST = (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)
@@ -10,7 +11,8 @@ EAST, NORTH, WEST = (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)
 
 def scene(prey, pred=(), **values):
     """(位置, 向き) を並べた場面。揺らぎはなく、捕食者は最初からいる。"""
-    cfg = make_config(**{"n_prey": len(prey), "n_pred": len(pred), "warmup": 0, "noise": 0, **values})
+    zones = dict(orientation=8, attraction=6)
+    cfg = make_config(**{"n_prey": len(prey), "n_pred": len(pred), "warmup": 0, "noise": 0, **zones, **values})
     sim = Simulation(cfg, 0)
     for i, (pos, dir) in enumerate((*prey, *pred)):
         sim.state.pos[i], sim.state.dir[i] = pos, dir
@@ -31,14 +33,14 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual([type(v) for v in (cfg.world, cfg.n_prey, cfg.confusion)], [float, int, bool])
         self.assertEqual((cfg.confusion, make_config(confusion="1").confusion), (False, True))
         self.assertEqual(make_config(**cfg._asdict()), cfg)
-        bad = (dict(world=0), dict(n_prey=-1), dict(pred_view=31), dict(attraction=22), dict(prey_fov=361), dict(typo=1), dict(dt=float("nan")))
+        bad = (dict(world=0), dict(n_prey=-1), dict(pred_view=31), dict(attraction=22), dict(repulsion=16), dict(pred_repulsion=31), dict(prey_fov=361), dict(typo=1), dict(dt=float("nan")))
         for values in bad:
             with self.subTest(values), self.assertRaises(ValueError):
                 make_config(**values)
 
 
 class CouzinTests(unittest.TestCase):
-    """既定の領域は、反発が 1、整列が 9、誘引が 15 まで。1ステップに最大 4 度曲がる。"""
+    """場面の領域は、反発が 1、整列が 9、誘引が 15 まで。1ステップに最大 4 度曲がる。"""
 
     def test_each_zone(self):
         cases = (
@@ -83,7 +85,7 @@ class CouzinTests(unittest.TestCase):
         self.assertAlmostEqual(np.hypot(*(d - 60 * np.round(d / 60))), 0.3)
 
     def test_known_group_forms(self):
-        """原論文と同じく、整列領域の幅で群れの形が変わる。"""
+        """原論文と同じく、整列領域と誘引領域の幅で群れの形が変わる。"""
         result = {}
         for name, form in FORMS.items():
             values = []
@@ -99,6 +101,51 @@ class CouzinTests(unittest.TestCase):
         self.assertGreater(result["torus"][1], 0.45)
         self.assertGreater(result["parallel"][0], 0.9)
         self.assertLess(result["parallel"][1], 0.2)
+
+    def test_size_and_density_keep_form(self):
+        """匹数と密度を変えても、群れの形は保たれる。回転は平行に落ち着くこともあるので除く。"""
+        for size, density in itertools.product(SIZES.values(), DENSITIES.values()):
+            for form in ("swarm", "parallel"):
+                sim = Simulation(make_config(**FORMS[form], **size, **density, n_pred=0), 0)
+                sim.advance(900)
+                shapes = []
+                for _ in range(5):
+                    sim.advance(20)
+                    shapes.append(sim.shape())
+                polarization, rotation = np.mean(shapes, axis=0)
+                with self.subTest(form=form, **size, **density):
+                    self.assertLess(rotation, 0.4)
+                    if form == "parallel":
+                        self.assertGreater(polarization, 0.8)
+                    else:
+                        self.assertLess(polarization, 0.4)
+
+    def test_density_changes_spacing(self):
+        spacing = {}
+        for name, density in DENSITIES.items():
+            sims = [Simulation(make_config(**FORMS["parallel"], **density, n_pred=0), seed) for seed in range(4)]
+            for sim in sims:
+                sim.advance(1000)
+            spacing[name] = np.mean([sim.spacing() for sim in sims])
+        self.assertGreater(spacing["sparse"], 1.2 * spacing["normal"])
+        self.assertLess(spacing["dense"], 0.9 * spacing["normal"])
+
+    def test_density_changes_only_prey(self):
+        """1.2 離れた被食者は、疎なら離れ、標準なら向きをそろえる。0.9 離れた捕食者は、密度によらず離れる。"""
+        for name, expected in (("sparse", -4), ("normal", 4), ("dense", 4)):
+            prey = [((20, 20), EAST), ((20, 21.2), NORTH)]
+            hunters = [((50, 50), EAST), ((50, 50.9), EAST)]
+            with self.subTest(name):
+                self.assertAlmostEqual(turned(scene(prey, **DENSITIES[name])), expected)
+                self.assertAlmostEqual(turned(scene([((5, 5), EAST)], hunters, **DENSITIES[name]), 1), -3)
+
+    def test_spacing(self):
+        sim = scene([((20, 59.5), EAST), ((20, 0.5), EAST), ((20, 3.5), EAST)])
+        self.assertAlmostEqual(sim.spacing(), (1 + 1 + 3) / 3)
+        sim.state.alive[1] = False
+        self.assertAlmostEqual(sim.spacing(), 4)
+        sim.state.alive[2] = False
+        self.assertTrue(np.isnan(sim.spacing()))
 
 
 class PredationTests(unittest.TestCase):
