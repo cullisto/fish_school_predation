@@ -17,11 +17,21 @@ SIZES = {"50": dict(n_prey=50), "100": dict(n_prey=100), "200": dict(n_prey=200)
 # world を変えても群れの中の混み具合はあまり変わらないので、密度は仲間との間隔で変える。
 DENSITIES = {"sparse": dict(repulsion=1.4), "normal": dict(repulsion=1.0), "dense": dict(repulsion=0.7)}
 
+# 捕食者の戦略。動きは sim.py の _pred_direction で決まる。
+NEAREST, DASH, SURROUND, SPLIT = range(4)
+STRATEGIES = {
+    "nearest": dict(strategy=NEAREST),  # 最も近い獲物を追う
+    "dash": dict(strategy=DASH),  # 群れの中心へ突入し、突き抜ける
+    "surround": dict(strategy=SURROUND),  # 仲間と離れながら、最も近い獲物の行き先を狙う
+    "split": dict(strategy=SPLIT),  # 中心へ突入して群れを散らし、孤立した獲物を追う
+}
+
 
 class SimConfig(NamedTuple):
     """時間は秒、角度は度。1ステップで dt 秒進む。make_config で作る。"""
 
     world: float = 60.0  # 正方形の1辺。端は反対側につながる
+    tank: float = 0.0  # 中央に置く円い壁の半径。0 なら壁はない
     dt: float = 0.1
     warmup: int = 1000  # 捕食者が現れるまでに、群れを作らせるステップ数
     steps: int = 2000  # 捕食者が現れてからのステップ数
@@ -47,6 +57,15 @@ class SimConfig(NamedTuple):
     pred_repulsion: float = 1.0  # 捕食者どうしの反発領域の半径
     capture_radius: float = 1.0
     attack_interval: float = 1.0  # 成否によらず、襲う間隔の秒数
+
+    # 捕食者の戦略
+    strategy: int = NEAREST
+    school_radius: float = 10.0  # DASH と SPLIT で、1つの群れとみなす範囲の半径
+    split_radius: float = 5.0  # SPLIT で、孤立した獲物を探し始める中心からの距離
+    lookahead: float = 1.75  # SURROUND で、獲物の行き先を読む秒数の上限
+    spread_radius: float = 10.0  # SURROUND で、離れようとする仲間までの距離
+    spread_weight: float = 0.86  # SURROUND で、獲物への向きを 1 としたときの、仲間から離れる向きの強さ
+
     confusion: bool = False  # 密集した獲物を捕まえにくくする
     confusion_radius: float = 6.0
 
@@ -70,10 +89,14 @@ def make_config(**values) -> SimConfig:
     for name in ("prey_fov", "pred_fov"):
         if getattr(cfg, name) > 360:
             raise ValueError(f"{name} は360以下にする")
+    if cfg.strategy > SPLIT:
+        raise ValueError(f"strategy は{SPLIT}以下にする")
     # 半周を超えると、同じ個体が両側に見えるはずなのに片側しか数えられない。
     if cfg.repulsion + cfg.orientation + cfg.attraction > cfg.world / 2:
         raise ValueError("3つの領域の合計は world の半分以下にする")
-    for name in ("flee_radius", "pred_repulsion", "pred_view", "capture_radius", "confusion_radius"):
+    if cfg.tank > cfg.world / 4:  # 壁の中の2匹が、端をまたいで見えないようにする
+        raise ValueError("tank は world の4分の1以下にする")
+    for name in ("flee_radius", "pred_repulsion", "pred_view", "school_radius", "split_radius", "spread_radius", "capture_radius", "confusion_radius"):
         if getattr(cfg, name) > cfg.world / 2:
             raise ValueError(f"{name} は world の半分以下にする")
     return cfg
