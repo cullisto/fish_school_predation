@@ -10,7 +10,7 @@ from typing import NamedTuple
 import numpy as np
 from numba import njit
 
-from src.config import SimConfig
+from src.config import NEAREST, SPLIT, SURROUND, SimConfig
 
 
 class State(NamedTuple):
@@ -20,8 +20,10 @@ class State(NamedTuple):
     dir: np.ndarray  # (n, 2) 泳ぐ向きの単位ベクトル
     alive: np.ndarray  # (n,) 捕食者は現れるまで False
     caught_at: np.ndarray  # (n,) 捕食されたステップ。されていなければ -1
+    attacks: np.ndarray  # 捕食者が襲った回数。失敗も含む
     catches: np.ndarray  # (n,) 捕食数。被食者は常に 0
     cooldown: np.ndarray  # (n,) 次に襲えるまでのステップ数
+    target: np.ndarray  # (n,) SPLIT で追っている獲物。いなければ -1
 
 
 @njit(cache=True)
@@ -115,16 +117,109 @@ def _nearest_prey(s, cfg, i, radius):
 
 
 @njit(cache=True)
+def _loneliest_prey(s, cfg, i):
+    """捕食者 i に見える獲物のうち、最も近い仲間までの距離が最も長いもの。いなければ -1。"""
+    target = -1
+    longest = -1.0
+    for j in range(cfg.n_prey):
+        if not s.alive[j]:
+            continue
+        dx, dy, d2 = _offset(s, i, j, cfg.world)
+        if d2 > cfg.pred_view**2 or not _sees(s, i, dx, dy, d2, cfg.pred_fov):
+            continue
+        gap = np.inf
+        for k in range(cfg.n_prey):
+            if k != j and s.alive[k]:
+                gap = min(gap, _offset(s, j, k, cfg.world)[2])
+        if gap > longest:
+            longest = gap
+            target = j
+    return target
+
+
+@njit(cache=True)
+def _school_center(s, cfg, i, anchor):
+    """捕食者 i から見た、獲物 anchor のいる群れの中心の位置。"""
+    cx = cy = 0.0  # anchor から見た中心
+    for _ in range(3):  # 平均をとり直して、群れの端から中ほどへ寄せる
+        x = y = 0.0
+        count = 0
+        for j in range(cfg.n_prey):
+            if s.alive[j]:
+                dx, dy, _ = _offset(s, anchor, j, cfg.world)
+                if (dx - cx) ** 2 + (dy - cy) ** 2 <= cfg.school_radius**2:
+                    x += dx
+                    y += dy
+                    count += 1
+        if count == 0:
+            break
+        cx, cy = x / count, y / count
+    dx, dy, _ = _offset(s, i, anchor, cfg.world)
+    return dx + cx, dy + cy
+
+
+@njit(cache=True)
+def _lead(s, cfg, i, j):
+    """獲物 j がまっすぐ泳ぎ続けるとして、追いつける位置。lookahead 秒より先は読まない。"""
+    dx, dy, d2 = _offset(s, i, j, cfg.world)
+    vx, vy = s.dir[j, 0] * cfg.prey_speed, s.dir[j, 1] * cfg.prey_speed
+    # |d + v t| = pred_speed t を満たす最小の t は、追いつけるなら d2 / gap になる。
+    b = dx * vx + dy * vy
+    root = b * b + (cfg.pred_speed**2 - cfg.prey_speed**2) * d2
+    gap = sqrt(root) - b if root >= 0 else 0.0
+    t = min(cfg.lookahead, d2 / gap) if gap > 1e-9 else cfg.lookahead
+    return dx + vx * t, dy + vy * t
+
+
+@njit(cache=True)
+def _spread(s, cfg, i):
+    """spread_radius 以内の仲間から離れる向き。近い仲間ほど強く避ける。"""
+    x = y = 0.0
+    for j in range(cfg.n_prey, len(s.alive)):
+        if j != i:
+            dx, dy, d2 = _offset(s, i, j, cfg.world)
+            d = sqrt(d2)
+            if d < cfg.spread_radius:
+                ux, uy = _unit(dx, dy)
+                x -= (cfg.spread_radius - d) * ux
+                y -= (cfg.spread_radius - d) * uy
+    return _unit(x, y)
+
+
+@njit(cache=True)
 def _pred_direction(s, cfg, i):
-    """最も近い獲物を追う。捕食者どうしは反発領域に入らない。"""
+    """戦略ごとの向き。どの戦略も、自分に見える獲物をもとに動き、仲間の反発領域には入らない。"""
     x, y = _repulsion(s, cfg, i, cfg.n_prey, len(s.alive), cfg.pred_repulsion)
     if x != 0 or y != 0:
         return x, y
-    target = _nearest_prey(s, cfg, i, cfg.pred_view)
-    if target < 0:
-        return s.dir[i, 0], s.dir[i, 1]
-    dx, dy, _ = _offset(s, i, target, cfg.world)
-    return dx, dy
+    ahead = s.dir[i, 0], s.dir[i, 1]
+    nearest = _nearest_prey(s, cfg, i, cfg.pred_view)
+    if nearest < 0:
+        s.target[i] = -1
+        return ahead
+    if cfg.strategy == NEAREST:
+        return _offset(s, i, nearest, cfg.world)[:2]
+    if cfg.strategy == SURROUND:
+        x, y = _unit(*_lead(s, cfg, i, nearest))
+        away = _spread(s, cfg, i)
+        return x + cfg.spread_weight * away[0], y + cfg.spread_weight * away[1]
+
+    x, y = _school_center(s, cfg, i, nearest)
+    distance = sqrt(x * x + y * y)
+    if cfg.strategy == SPLIT:
+        target = s.target[i]
+        if target >= 0:  # 食べられるか見失ったら、追うのをやめる
+            dx, dy, d2 = _offset(s, i, target, cfg.world)
+            if not s.alive[target] or d2 > cfg.pred_view**2 or not _sees(s, i, dx, dy, d2, cfg.pred_fov):
+                target = -1
+        if target < 0 and distance <= cfg.split_radius:
+            target = _loneliest_prey(s, cfg, i)
+        s.target[i] = target
+        if target >= 0:
+            return _offset(s, i, target, cfg.world)[:2]
+    if distance <= cfg.school_radius and x * ahead[0] + y * ahead[1] < 0:
+        return ahead  # 中心を過ぎたら、群れを抜けるまでまっすぐ泳ぐ
+    return x, y
 
 
 @njit(cache=True)
@@ -140,7 +235,25 @@ def _turn(s, i, x, y, noise, limit):
 
 
 @njit(cache=True)
-def _swim(s, cfg, rng, new):
+def _keep_inside(s, cfg, i):
+    """円い壁の外に出た個体を壁まで戻し、壁に沿う向きに変える。"""
+    c = cfg.world / 2
+    x, y = s.pos[i, 0] - c, s.pos[i, 1] - c
+    r = sqrt(x * x + y * y)
+    if r <= cfg.tank:
+        return
+    x, y = x / r, y / r
+    s.pos[i, 0], s.pos[i, 1] = c + cfg.tank * x, c + cfg.tank * y
+    out = s.dir[i, 0] * x + s.dir[i, 1] * y
+    if out > 0:
+        tx, ty = _unit(s.dir[i, 0] - out * x, s.dir[i, 1] - out * y)
+        if tx == 0 and ty == 0:  # 壁に垂直に当たった
+            tx, ty = -y, x
+        s.dir[i, 0], s.dir[i, 1] = tx, ty
+
+
+@njit(cache=True)
+def _swim(s, cfg, rng, t, new):
     """全個体の向きを同時に決めてから、一定の速さで進める。"""
     n = len(s.alive)
     for i in range(n):
@@ -156,6 +269,8 @@ def _swim(s, cfg, rng, new):
                 s.dir[i, a] = new[i, a]
                 p = (s.pos[i, a] + new[i, a] * speed * cfg.dt) % cfg.world
                 s.pos[i, a] = p if p < cfg.world else 0.0  # 丸めで端に乗るのを防ぐ
+            if cfg.tank > 0:
+                _keep_inside(s, cfg, i)
 
 
 @njit(cache=True)
@@ -168,6 +283,8 @@ def _hunt(s, cfg, rng, t):
         target = _nearest_prey(s, cfg, i, cfg.capture_radius)
         if target < 0:
             continue
+        s.target[i] = -1
+        s.attacks[i] += 1
         crowd = 1  # 狙った獲物自身を含む
         if cfg.confusion:
             for j in range(cfg.n_prey):
@@ -186,7 +303,7 @@ def _advance(s, cfg, rng, t, stop):
     new = np.zeros_like(s.dir)
     while t < stop and s.alive[: cfg.n_prey].any():
         t += 1
-        _swim(s, cfg, rng, new)
+        _swim(s, cfg, rng, t, new)
         if t > 0:
             _hunt(s, cfg, rng, t)
     return t
@@ -202,22 +319,32 @@ class Simulation:
         n = cfg.n_prey + cfg.n_pred
         angle = self.rng.uniform(0, 2 * np.pi, n)
         self.state = State(
-            pos=self.rng.uniform(0, cfg.world, (n, 2)),
+            pos=self._random_points(n),
             dir=np.column_stack((np.cos(angle), np.sin(angle))),
             alive=np.arange(n) < cfg.n_prey,
             caught_at=np.full(n, -1, dtype=np.int64),
+            attacks=np.zeros(n, dtype=np.int64),
             catches=np.zeros(n, dtype=np.int64),
             cooldown=np.zeros(n, dtype=np.int64),
+            target=np.full(n, -1, dtype=np.int64),
         )
         if self.t == 0:
             self._release()
+
+    def _random_points(self, n: int) -> np.ndarray:
+        """世界の中、壁があればその中の、一様な点。"""
+        cfg = self.cfg
+        if not cfg.tank:
+            return self.rng.uniform(0, cfg.world, (n, 2))
+        r, angle = cfg.tank * np.sqrt(self.rng.uniform(size=n)), self.rng.uniform(0, 2 * np.pi, n)
+        return cfg.world / 2 + np.column_stack((r * np.cos(angle), r * np.sin(angle)))
 
     def _release(self) -> None:
         """捕食者を、どの被食者にも気づかれない場所に出す。空きがなければ、試した中で最も遠い場所にする。"""
         s, cfg = self.state, self.cfg
         prey = s.pos[: cfg.n_prey]
         for i in range(cfg.n_prey, len(s.alive)):
-            points = self.rng.uniform(0, cfg.world, (100, 2))
+            points = self._random_points(100)
             d = points[:, None] - prey
             d -= cfg.world * np.round(d / cfg.world)
             nearest = np.hypot(d[..., 0], d[..., 1]).min(axis=1, initial=np.inf)

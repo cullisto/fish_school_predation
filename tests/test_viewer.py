@@ -8,7 +8,7 @@ os.environ["SDL_VIDEODRIVER"] = "dummy"  # 窓を出さない
 import numpy as np
 import pygame
 
-from src.config import DENSITIES, FORMS, SIZES, make_config
+from src.config import DENSITIES, FORMS, SIZES, STRATEGIES, make_config
 from src.sim import Simulation
 from src.viewer import SPEEDS, Viewer, label, main
 
@@ -72,6 +72,28 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual([label(v.cfg, c) for c in (FORMS, DENSITIES)], ["平行", "標準"])
         self.assertEqual(label(CFG._replace(repulsion=1.2), DENSITIES), "独自")
 
+    def test_strategies(self):
+        v = self.viewer
+        names = []
+        for strategy in STRATEGIES.values():
+            self.assertEqual(v.sim.cfg, CFG._replace(**strategy))
+            names.append(label(v.cfg, STRATEGIES))
+            self.press(pygame.K_w)
+            v.advance(1)
+            v.selected = CFG.n_prey
+            v.draw()
+            self.press(pygame.K_p)
+        self.assertEqual((v.cfg, len(set(names))), (CFG, 4))
+
+    def test_trail_keeps_recent_positions(self):
+        v = self.viewer
+        v.advance(49)
+        self.assertEqual(len(v.trail), 0)  # 捕食者はまだいない
+        for _ in range(101):
+            v.advance(1)
+        self.assertEqual((v.trail[0][0], v.trail[-1][0]), (40, 100))
+        np.testing.assert_array_equal(v.trail[-1][1], v.sim.state.pos[CFG.n_prey :])
+
     def test_impossible_condition_is_not_applied(self):
         v = self.viewer
         v.cfg = CFG._replace(world=40.0)
@@ -115,7 +137,7 @@ class ViewerTests(unittest.TestCase):
         self.assertFalse(v.running)
 
     def test_bad_arguments(self):
-        for argv in (["--set", "typo=1"], ["--set", "world"], ["--set", "world=-1"], ["--form", "ball"], ["--density", "thick"], ["--prey", "-1"]):
+        for argv in (["--set", "typo=1"], ["--set", "world"], ["--set", "world=-1"], ["--form", "ball"], ["--density", "thick"], ["--prey", "-1"], ["--strategy", "shark"]):
             with self.subTest(argv), self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
                 main(argv)
 

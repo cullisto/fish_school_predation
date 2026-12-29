@@ -3,10 +3,10 @@ import unittest
 
 import numpy as np
 
-from src.config import DENSITIES, FORMS, SIZES, make_config
+from src.config import DENSITIES, FORMS, SIZES, STRATEGIES, make_config
 from src.sim import Simulation
 
-EAST, NORTH, WEST = (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)
+EAST, NORTH, WEST, SOUTH = (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)
 
 
 def scene(prey, pred=(), **values):
@@ -33,7 +33,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual([type(v) for v in (cfg.world, cfg.n_prey, cfg.confusion)], [float, int, bool])
         self.assertEqual((cfg.confusion, make_config(confusion="1").confusion), (False, True))
         self.assertEqual(make_config(**cfg._asdict()), cfg)
-        bad = (dict(world=0), dict(n_prey=-1), dict(pred_view=31), dict(attraction=22), dict(repulsion=16), dict(pred_repulsion=31), dict(prey_fov=361), dict(typo=1), dict(dt=float("nan")))
+        bad = (dict(world=0), dict(n_prey=-1), dict(pred_view=31), dict(attraction=22), dict(repulsion=16), dict(pred_repulsion=31), dict(prey_fov=361), dict(school_radius=31), dict(split_radius=31), dict(spread_radius=31), dict(strategy=4), dict(tank=15.1), dict(typo=1), dict(dt=float("nan")))
         for values in bad:
             with self.subTest(values), self.assertRaises(ValueError):
                 make_config(**values)
@@ -83,6 +83,19 @@ class CouzinTests(unittest.TestCase):
         sim.advance()
         d = sim.state.pos[0] - before
         self.assertAlmostEqual(np.hypot(*(d - 60 * np.round(d / 60))), 0.3)
+
+    def test_wall(self):
+        """壁に斜めに当たると壁に沿って泳ぎ、垂直に当たっても外へは出ない。"""
+        wall = dict(world=60, tank=10)
+        sim = scene([((39.9, 30), (0.6, 0.8)), ((20.1, 30), WEST)], **wall, orientation=0, attraction=0)
+        sim.advance()
+        np.testing.assert_allclose(np.hypot(*(sim.state.pos - 30).T), 10)
+        np.testing.assert_allclose((sim.state.dir * (sim.state.pos - 30)).sum(axis=1), 0, atol=1e-9)
+        self.assertGreater(sim.state.dir[0, 1], 0.9)
+        sim = Simulation(make_config(**wall, warmup=100, steps=100, n_prey=20), 0)
+        while not sim.done:
+            sim.advance(10)
+            self.assertLessEqual(np.hypot(*(sim.state.pos[sim.state.alive] - 30).T).max(), 10 + 1e-9)
 
     def test_known_group_forms(self):
         """原論文と同じく、整列領域と誘引領域の幅で群れの形が変わる。"""
@@ -206,20 +219,25 @@ class PredationTests(unittest.TestCase):
         self.assertEqual((sim.t, sim.state.caught_at[0], sim.done, sim.shape()), (1, 1, True, (0, 0)))
 
     def test_same_result_in_any_chunk_size(self):
-        cfg = make_config(warmup=100, steps=400, confusion=True)
-        whole = Simulation(cfg, 0).run()
-        self.assertGreater(len(whole.catch_times()), 0)
-        for chunk in (1, 7):
-            sim = Simulation(cfg, 0)
-            while not sim.done:
-                sim.advance(chunk)
-            self.assertEqual(sim.t, whole.t)
-            for a, b in zip(sim.state, whole.state):
-                np.testing.assert_array_equal(a, b)
-        self.assertFalse(np.array_equal(Simulation(cfg, 1).run().state.pos, whole.state.pos))
+        for strategy in STRATEGIES.values():
+            cfg = make_config(warmup=100, steps=400, confusion=True, confusion_radius=2, **strategy)
+            whole = Simulation(cfg, 0).run()
+            self.assertGreater(len(whole.catch_times()), 0)
+            for chunk in (1, 7):
+                sim = Simulation(cfg, 0)
+                while not sim.done:
+                    sim.advance(chunk)
+                self.assertEqual(sim.t, whole.t)
+                for a, b in zip(sim.state, whole.state):
+                    np.testing.assert_array_equal(a, b)
+            self.assertFalse(np.array_equal(Simulation(cfg, 1).run().state.pos, whole.state.pos))
 
     def test_invariants(self):
-        sim = Simulation(make_config(warmup=100, steps=400), 0)
+        for name, strategy in STRATEGIES.items():
+            with self.subTest(name):
+                self.check_invariants(Simulation(make_config(warmup=100, steps=400, **strategy), 0))
+
+    def check_invariants(self, sim):
         cfg, s = sim.cfg, sim.state
         while not sim.done:
             before, dead = s.dir.copy(), ~s.alive
@@ -234,6 +252,76 @@ class PredationTests(unittest.TestCase):
                 np.testing.assert_array_equal(s.pos[dead], frozen)
             self.assertEqual(s.catches.sum(), (~s.alive[: cfg.n_prey]).sum())
             self.assertEqual(s.catches.sum(), (s.caught_at >= 0).sum())
+
+
+class StrategyTests(unittest.TestCase):
+    """捕食者がその場で向きを変えられるようにして、目指す向きを確かめる。"""
+
+    def heading(self, name, prey, pred, i=0, target=-1, prey_dir=EAST, **values):
+        """捕食者 i が向かう向き（度）。東が 0、北が 90。target は SPLIT で追っている獲物。"""
+        sim = scene([(p, prey_dir) for p in prey], pred, pred_turn=3600, **STRATEGIES[name], **values)
+        sim.state.target[len(prey) + i] = target
+        sim.advance()
+        x, y = sim.state.dir[len(prey) + i]
+        return np.degrees(np.arctan2(y, x)) % 360
+
+    def assertHeading(self, actual, x, y):
+        self.assertAlmostEqual((actual - np.degrees(np.arctan2(y, x)) + 180) % 360 - 180, 0, places=5)
+
+    def test_only_visible_prey_matters(self):
+        """獲物が見えない捕食者は、仲間に見えていてもまっすぐ泳ぐ。"""
+        pred = [((15, 30), EAST), ((30, 45), NORTH)]
+        for name in STRATEGIES:
+            with self.subTest(name):
+                self.assertHeading(self.heading(name, [(30, 30)], pred, spread_weight=0), 1, 0)
+                self.assertHeading(self.heading(name, [(30, 30)], pred, i=1), 0, 1)
+
+    def test_dash_through_the_center(self):
+        prey = [(30, 32), (34, 32), (30, 36), (34, 36)]  # 中心は (32, 34)
+        for name in ("dash", "split"):  # SPLIT も、中心から 5 より遠ければ同じ
+            for x, y, dir in ((20, 30, EAST), (26, 34, NORTH), (32, 40, SOUTH)):
+                with self.subTest(name, x=x, y=y):
+                    self.assertHeading(self.heading(name, prey, [((x, y), dir)]), 32 - x, 34 - y)
+        self.assertHeading(self.heading("dash", prey, [((33, 33), EAST)]), 1, 0)  # 中心を過ぎたら直進する
+        self.assertHeading(self.heading("dash", prey, [((33, 33), EAST)], school_radius=1), 1, -1)
+
+    def test_school_center_across_the_border(self):
+        prey = [(59, 28), (1, 28), (59, 32), (1, 32), (59, 45)]  # 最後の1匹は遠いので、群れに数えない
+        self.assertHeading(self.heading("dash", prey, [((45, 30), EAST)]), 1, 0)
+
+    def test_surround_leads_the_prey(self):
+        """2 先を横切る獲物には 8/9 秒で追いつく。遠ければ 1.75 秒先の位置を狙う。"""
+        alone = dict(prey_dir=NORTH, spread_weight=0)
+        for gap, ahead in ((2, 8 / 3), (10, 3 * 1.75)):
+            with self.subTest(gap=gap):
+                self.assertHeading(self.heading("surround", [(20 + gap, 30)], [((20, 30), EAST)], **alone), gap, ahead)
+        for speed in (1, 3):  # 追いつけない速さなら、読む秒数の上限を使う
+            with self.subTest(speed=speed):
+                self.assertHeading(self.heading("surround", [(22, 30)], [((20, 30), EAST)], pred_speed=speed, **alone), 2, 3 * 1.75)
+        self.assertHeading(self.heading("surround", [(22, 30)], [((20, 30), EAST)], lookahead=0, **alone), 1, 0)
+
+    def test_surround_keeps_away_from_others(self):
+        """獲物は真東へ逃げるので、向きのずれは仲間だけで決まる。近い仲間ほど強く避ける。"""
+        for others, y in (((25,), 0.86), ((35,), -0.86), ((28, 38), 0.86), ((25, 35), 0), ((19,), 0)):
+            pred = [((20, 30), EAST), *[((20, other), EAST) for other in others]]
+            with self.subTest(others):
+                self.assertHeading(self.heading("surround", [(30, 30)], pred), 1, y)
+
+    def test_split_takes_the_loneliest(self):
+        prey = [*[(30, 30)] * 4, (36, 36)]  # 中心は (31.2, 31.2)
+        self.assertHeading(self.heading("split", prey, [((20, 30), EAST)]), 11.2, 1.2)
+        self.assertHeading(self.heading("split", prey, [((28, 30), EAST)]), 8, 6)
+        self.assertHeading(self.heading("split", prey, [((28, 30), EAST)], split_radius=1), 3.2, 1.2)
+
+    def test_split_keeps_the_target(self):
+        """選んだ獲物は、襲うか見失うまで追う。"""
+        prey = [*[(30, 30)] * 4, (36, 36)]
+        self.assertHeading(self.heading("split", prey, [((20, 30), EAST)], target=4), 16, 6)
+        self.assertHeading(self.heading("split", prey, [((20, 30), EAST)], target=4, pred_view=15), 11.2, 1.2)
+        sim = scene([((20.5, 20), EAST), ((25, 25), EAST)], [((20, 20), EAST)], **STRATEGIES["split"])
+        sim.state.target[2] = 1
+        sim.advance()
+        self.assertEqual((sim.state.catches[2], sim.state.target[2]), (1, -1))
 
 
 if __name__ == "__main__":

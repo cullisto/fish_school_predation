@@ -2,16 +2,18 @@
 
 import argparse
 import os
+from collections import deque
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 import numpy as np
 import pygame
 
-from src.config import DENSITIES, FORMS, SIZES, SimConfig, make_config
+from src.config import DENSITIES, FORMS, SIZES, STRATEGIES, SimConfig, make_config
 from src.sim import Simulation
 
 FPS = 60
+TRAIL_SECONDS = 6  # 捕食者の軌跡を残すシミュレーション上の時間
 PANEL = 300
 SPEEDS = (0.25, 0.5, 1, 2, 4, 8, 16)  # 1フレームあたりのステップ数
 
@@ -21,11 +23,16 @@ TEXT = (226, 232, 238)
 MUTED = (142, 158, 174)
 PREY = (150, 205, 235)
 PRED = (240, 84, 72)
+TRAIL = (112, 48, 50)
 SELECTED = (255, 255, 255)
 # 選んだ被食者の領域。赤は捕食者に関わるものだけに使う。
 REPULSION, ORIENTATION, ATTRACTION = (255, 208, 50), (90, 150, 255), (150, 156, 164)
 
-LABELS = {"swarm": "集合", "torus": "回転", "parallel": "平行", "sparse": "疎", "normal": "標準", "dense": "密"}
+LABELS = {
+    **{"swarm": "集合", "torus": "回転", "parallel": "平行"},
+    **{"sparse": "疎", "normal": "標準", "dense": "密"},
+    **{"nearest": "最近傍", "dash": "中心突入", "surround": "先読み包囲", "split": "分断狙い"},
+}
 # 数字キー 1 から順に割り当てる条件
 CONDITIONS = (*FORMS.values(), *SIZES.values(), *DENSITIES.values())
 HELP = (
@@ -36,6 +43,7 @@ HELP = (
     ("1 2 3", "集合 / 回転 / 平行"),
     ("4 5 6", "50 / 100 / 200 匹"),
     ("7 8 9", "疎 / 標準 / 密"),
+    ("P", "捕食者の戦略を変える"),
     ("R", "最初から"),
     ("N", "次のシードで最初から"),
     ("クリック", "個体を選ぶ"),
@@ -73,6 +81,7 @@ class Viewer:
         self.due = 0.0  # まだ進めていない端数のステップ
         self.selected = None
         self.marks = []  # 捕食のあった [位置, 残りフレーム数]
+        self.trail = deque()  # 捕食者の (ステップ, 位置)
         self.error = ""
 
     def change(self, condition: dict) -> None:
@@ -88,6 +97,10 @@ class Viewer:
         before = self.sim.state.alive.copy()
         self.sim.advance(count)
         self.marks += [[self.sim.state.pos[i].copy(), 30] for i in np.flatnonzero(before & ~self.sim.state.alive)]
+        if self.sim.t >= 0:
+            self.trail.append((self.sim.t, self.sim.state.pos[self.cfg.n_prey :].copy()))
+        while self.trail and self.trail[0][0] < self.sim.t - TRAIL_SECONDS / self.cfg.dt:
+            self.trail.popleft()
 
     def update(self) -> None:
         if self.paused or self.sim.done:
@@ -121,6 +134,8 @@ class Viewer:
             self.speed = min(max(self.speed + (1 if key == pygame.K_UP else -1), 0), len(SPEEDS) - 1)
         elif key == pygame.K_w:
             self.advance(max(0, -self.sim.t))
+        elif key == pygame.K_p:
+            self.change(dict(strategy=(self.cfg.strategy + 1) % len(STRATEGIES)))
         elif pygame.K_1 <= key <= pygame.K_9:
             self.change(CONDITIONS[key - pygame.K_1])
         elif key == pygame.K_r:
@@ -186,6 +201,12 @@ class Viewer:
                     arc = np.linspace(heading - half, heading + half, 60) if not whole else np.linspace(0, 2 * np.pi, 60)
                     points = center + np.column_stack((np.cos(arc), np.sin(arc))) * radius * scale
                     pygame.draw.aalines(surface, color, True, points if whole else [center, *points])
+        if cfg.tank:
+            pygame.draw.circle(surface, MUTED, (self.side / 2, self.side / 2), cfg.tank * scale, 1)
+        path = [pos for _, pos in self.trail]
+        for a, b in zip(path, path[1:]):
+            for i in np.flatnonzero(np.abs(a - b).max(axis=1) < cfg.world / 2):  # 端をまたぐ線は引かない
+                pygame.draw.aaline(surface, TRAIL, a[i] * scale, b[i] * scale)
         for pos, left in self.marks:
             pygame.draw.circle(surface, PRED, pos * scale, 4 + (30 - left) * 0.5, 2)
         for i in np.flatnonzero(s.alive):
@@ -225,6 +246,7 @@ class Viewer:
         times = sim.catch_times()
         line("被食者", MUTED, value=f"{s.alive[: cfg.n_prey].sum()} / {cfg.n_prey} 匹")
         line("捕食者", MUTED, value=f"{cfg.n_pred} 匹")
+        line("戦略", MUTED, value=label(cfg, STRATEGIES))
         line("最初の捕食", MUTED, value=f"{times[0]:.1f} 秒" if len(times) else "—")
         line("捕食数", MUTED, value=f"毎秒 {len(times) / (sim.t * cfg.dt):.2f} 匹" if sim.t > 0 else "—")
         line("混乱効果", MUTED, value="あり" if cfg.confusion else "なし", gap=34)
@@ -273,11 +295,12 @@ def main(argv=None) -> None:
     parser.add_argument("--form", choices=FORMS, default="parallel", help="群れの形")
     parser.add_argument("--prey", type=int, default=100, help="被食者の匹数")
     parser.add_argument("--density", choices=DENSITIES, default="normal", help="群れの密度")
+    parser.add_argument("--strategy", choices=STRATEGIES, default="nearest", help="捕食者の戦略")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--set", nargs="+", default=[], metavar="名前=値", help="設定を上書きする。例: --set n_pred=2 flee_weight=0")
     args = parser.parse_args(argv)
     try:
-        chosen = {**FORMS[args.form], **DENSITIES[args.density], "n_prey": args.prey}
+        chosen = {**FORMS[args.form], **DENSITIES[args.density], **STRATEGIES[args.strategy], "n_prey": args.prey}
         cfg = make_config(**{**chosen, **dict(item.partition("=")[::2] for item in args.set)})
     except ValueError as e:
         parser.error(str(e))
